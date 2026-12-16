@@ -178,9 +178,13 @@ final class StoreClient {
         }
 
         if let passwordToken = plist["passwordToken"] as? String {
-            let dsidValue = plist["dsPersonId"] ?? httpResponse?.value(forHTTPHeaderField: "X-Dsid")
-            if let dsidRaw = dsidValue {
-                let dsid = "\(dsidRaw)"
+            let dsidString: String?
+            if let dsidRaw = plist["dsPersonId"] {
+                dsidString = "\(dsidRaw)"
+            } else {
+                dsidString = httpResponse?.value(forHTTPHeaderField: "X-Dsid")
+            }
+            if let dsid = dsidString, !dsid.isEmpty {
                 let resolvedStoreFront = httpResponse?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front") ?? storeFront
                 let accountInfo = plist["accountInfo"] as? [String: Any]
                 let address = accountInfo?["address"] as? [String: Any]
