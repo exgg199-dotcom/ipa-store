@@ -92,6 +92,22 @@ struct AccountView: View {
                 }
 
                 Section {
+                    Picker("Anisette Sunucusu", selection: $appState.anisetteServerURL) {
+                        ForEach(AnisetteServer.presets) { server in
+                            Text(server.name).tag(server.urlString)
+                        }
+                    }
+                    .font(.subheadline)
+
+                    Text(appState.anisetteServerURL)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Anisette Sunucusu (SideStore)")
+                        .font(.caption)
+                }
+
+                Section {
                     Text("IPA Store, kendi Apple Kimliğinizle App Store sunucularından resmi (FairPlay şifreli) .ipa paketlerini indirmenizi ve Dosyalar uygulamasında saklamanızı sağlar. DRM korumasını atlatmaz.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)

@@ -5,6 +5,11 @@ import SwiftUI
 final class AppState: ObservableObject {
     @Published var session: AppleAccountSession?
     @Published var selectedRegion: StoreRegion = .tr
+    @Published var anisetteServerURL: String {
+        didSet {
+            UserDefaults.standard.set(anisetteServerURL, forKey: "anisette_server_url")
+        }
+    }
     @Published var downloadedIPAs: [DownloadedIPA] = []
     @Published var activeDownloads: [Int: ActiveDownload] = [:]
     @Published var alertMessage: String?
@@ -15,6 +20,7 @@ final class AppState: ObservableObject {
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.ipasDirectory = docs
+        self.anisetteServerURL = UserDefaults.standard.string(forKey: "anisette_server_url") ?? AnisetteServer.defaultServer.urlString
         self.session = KeychainStore.shared.loadSession()
         refreshDownloadedIPAs()
     }
@@ -28,7 +34,9 @@ final class AppState: ObservableObject {
             email: email.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
             authCode: authCode,
-            existingGuid: pendingGuid
+            existingGuid: pendingGuid,
+            anisetteServerURL: anisetteServerURL,
+            storeFront: selectedRegion.storeFrontCode
         )
         pendingGuid = nil
         try KeychainStore.shared.save(session: newSession)

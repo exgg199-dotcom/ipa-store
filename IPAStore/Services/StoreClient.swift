@@ -35,7 +35,7 @@ struct DownloadPackageInfo {
 
 final class StoreClient {
     static let shared = StoreClient()
-    private let userAgent = "Configurator/2.15 (Macintosh; OS X 11.0.0; 16G29) AppleWebKit/2603.3.8"
+    private let userAgent = "Configurator/2.21 (Macintosh; OS X 27.0.1; 26A434) AppleWebKit/0625.2.5.11.6"
 
     private lazy var noRedirectSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -84,12 +84,16 @@ final class StoreClient {
         email: String,
         password: String,
         authCode: String? = nil,
-        existingGuid: String? = nil
+        existingGuid: String? = nil,
+        anisetteServerURL: String = AnisetteServer.defaultServer.urlString,
+        storeFront: String = StoreRegion.tr.storeFrontCode
     ) async throws -> AppleAccountSession {
         let guid = existingGuid ?? generateGUID()
         let cleanCode = authCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let fullPassword = password + cleanCode
-        let attempt = cleanCode.isEmpty ? "4" : "2"
+        let attempt = cleanCode.isEmpty ? "1" : "2"
+
+        let anisetteHeaders = try await AnisetteClient.shared.fetchHeaders(from: anisetteServerURL)
 
         let payload: [String: Any] = [
             "appleId": email,
@@ -101,8 +105,7 @@ final class StoreClient {
             "why": "signIn"
         ]
 
-        var currentURL = URL(string: "https://auth.itunes.apple.com/auth/v1/native/fast?guid=\(guid)")!
-
+        var currentURL = await resolveAuthEndpoint(guid: guid)
         var pod = "25"
         var responseData = Data()
         var httpResponse: HTTPURLResponse?
@@ -112,6 +115,8 @@ final class StoreClient {
             request.httpMethod = "POST"
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.setValue(storeFront, forHTTPHeaderField: "X-Apple-Store-Front")
+            AnisetteClient.shared.applyStoreAuthHeaders(from: anisetteHeaders, to: &request)
             request.httpBody = try PropertyListSerialization.data(
                 fromPropertyList: payload,
                 format: .xml,
@@ -129,7 +134,7 @@ final class StoreClient {
 
             if (300...399).contains(http.statusCode),
                let location = http.value(forHTTPHeaderField: "Location"),
-               let nextURL = URL(string: location) {
+               let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL {
                 currentURL = nextURL
                 continue
             }
@@ -140,6 +145,10 @@ final class StoreClient {
         }
 
         let statusCode = httpResponse?.statusCode ?? 0
+        if statusCode == 429 {
+            throw StoreError.invalidResponse("Apple geçici hız sınırı uyguladı (HTTP 429). 10-15 saniye bekleyip tekrar deneyin.")
+        }
+
         guard !responseData.isEmpty,
               let plist = try? PropertyListSerialization.propertyList(
                   from: responseData,
@@ -150,54 +159,90 @@ final class StoreClient {
 
         let customerMessage = plist["customerMessage"] as? String ?? ""
         let metricsMessage = (plist["metrics"] as? [String: Any])?["message"] as? String ?? ""
+        let dialogMessage = (plist["dialog"] as? [String: Any])?["message"] as? String ?? ""
         let failureType = plist["failureType"] as? String ?? ""
 
         if customerMessage == "MZFinance.BadLogin.Configurator_message" ||
-            failureType == "-5000" ||
             customerMessage.localizedCaseInsensitiveContains("verification") ||
             customerMessage.localizedCaseInsensitiveContains("code") {
             throw StoreError.twoFactorRequired
         }
 
         if !failureType.isEmpty {
-            let msg = !customerMessage.isEmpty ? customerMessage : (!metricsMessage.isEmpty ? metricsMessage : "Giriş başarısız (Kod: \(failureType))")
+            if failureType == "-5000" && cleanCode.isEmpty {
+                throw StoreError.twoFactorRequired
+            }
+            let msg = [customerMessage, dialogMessage, metricsMessage].first(where: { !$0.isEmpty })
+                ?? "Giriş başarısız (Kod: \(failureType))"
             throw StoreError.invalidCredentials(msg)
         }
 
-        if let passwordToken = plist["passwordToken"] as? String,
-           let dsidValue = plist["dsPersonId"] {
-            let dsid = "\(dsidValue)"
-            let storeFront = httpResponse?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front") ?? "143480-1,29"
-            let accountInfo = plist["accountInfo"] as? [String: Any]
-            let address = accountInfo?["address"] as? [String: Any]
-            let firstName = address?["firstName"] as? String ?? ""
-            let lastName = address?["lastName"] as? String ?? ""
-            let accountName = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
+        if let passwordToken = plist["passwordToken"] as? String {
+            let dsidValue = plist["dsPersonId"] ?? httpResponse?.value(forHTTPHeaderField: "X-Dsid")
+            if let dsidRaw = dsidValue {
+                let dsid = "\(dsidRaw)"
+                let resolvedStoreFront = httpResponse?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front") ?? storeFront
+                let accountInfo = plist["accountInfo"] as? [String: Any]
+                let address = accountInfo?["address"] as? [String: Any]
+                let firstName = address?["firstName"] as? String ?? ""
+                let lastName = address?["lastName"] as? String ?? ""
+                let accountName = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
 
-            return AppleAccountSession(
-                email: email,
-                dsid: dsid,
-                passwordToken: passwordToken,
-                storeFront: storeFront,
-                pod: pod,
-                accountName: accountName.isEmpty ? email : accountName,
-                guid: guid
-            )
+                return AppleAccountSession(
+                    email: email,
+                    dsid: dsid,
+                    passwordToken: passwordToken,
+                    storeFront: resolvedStoreFront,
+                    pod: pod,
+                    accountName: accountName.isEmpty ? email : accountName,
+                    guid: guid
+                )
+            }
         }
 
-        if !metricsMessage.isEmpty {
-            throw StoreError.invalidCredentials(metricsMessage)
-        }
-        if !customerMessage.isEmpty {
-            throw StoreError.invalidCredentials(customerMessage)
+        if let msg = [customerMessage, dialogMessage, metricsMessage].first(where: { !$0.isEmpty }) {
+            throw StoreError.invalidCredentials(msg)
         }
 
         throw StoreError.twoFactorRequired
     }
 
+    private func resolveAuthEndpoint(guid: String) async -> URL {
+        let fallback = URL(string: "https://auth.itunes.apple.com/auth/v1/native/fast?guid=\(guid)")!
+        guard let bagURL = URL(string: "https://init.itunes.apple.com/bag.xml?guid=\(guid)") else {
+            return fallback
+        }
+        var request = URLRequest(url: bagURL)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/xml", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 10
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: request),
+              let http = resp as? HTTPURLResponse,
+              http.statusCode == 200,
+              let bagPlist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let authStr = bagPlist["authenticateAccount"] as? String,
+              var components = URLComponents(string: authStr) else {
+            return fallback
+        }
+
+        if let host = components.host?.lowercased(), host.hasSuffix("buy.itunes.apple.com") {
+            if !components.path.hasSuffix("/") {
+                components.path += "/"
+            }
+        }
+
+        var items = components.queryItems ?? []
+        if !items.contains(where: { $0.name == "guid" }) {
+            items.append(URLQueryItem(name: "guid", value: guid))
+        }
+        components.queryItems = items
+        return components.url ?? fallback
+    }
+
     // MARK: - Acquire Free App License
     func purchaseFreeApp(trackId: Int, session: AppleAccountSession) async throws {
-        guard let url = URL(string: "https://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct") else {
+        guard let url = URL(string: "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/buyProduct") else {
             throw StoreError.invalidResponse("Geçersiz satın alma URL'si")
         }
 
