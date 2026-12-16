@@ -31,17 +31,17 @@ struct SearchView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if results.isEmpty {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 10) {
                         Image(systemName: "shippingbox.fill")
-                            .font(.system(size: 52))
+                            .font(.system(size: 38))
                             .foregroundStyle(.blue.gradient)
                         Text("IPA Store")
-                            .font(.title2.bold())
+                            .font(.headline)
                         Text("App Store'da uygulama adı veya Bundle ID (örn. com.burbn.instagram) arayın.")
-                            .font(.subheadline)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
+                            .padding(.horizontal, 28)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -54,6 +54,7 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("IPA Store")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AppStoreApp.self) { app in
                 AppDetailView(app: app)
             }
@@ -126,16 +127,16 @@ private struct AppRowView: View {
                         }
                 }
             }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(.primary.opacity(0.08), lineWidth: 0.5)
             )
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(app.trackName)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
 
                 Text(app.artistName)

@@ -22,17 +22,17 @@ struct AppDetailView: View {
                                 .fill(.secondary.opacity(0.2))
                         }
                     }
-                    .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                    .frame(width: 68, height: 68)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(app.trackName)
-                            .font(.title3.bold())
+                            .font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text(app.artistName)
-                            .font(.subheadline)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
 
                         if let genre = app.primaryGenreName {
@@ -71,13 +71,13 @@ struct AppDetailView: View {
                             HStack {
                                 Image(systemName: "arrow.down.circle.fill")
                                 Text("IPA Çıkar / İndir")
-                                    .fontWeight(.semibold)
+                                    .font(.subheadline.weight(.semibold))
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
+                            .padding(.vertical, 8)
                         }
                         .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .controlSize(.regular)
                     }
 
                     if appState.session == nil {

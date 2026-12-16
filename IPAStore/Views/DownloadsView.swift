@@ -83,6 +83,7 @@ struct DownloadsView: View {
                 }
             }
             .navigationTitle("İndirilenler")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 appState.refreshDownloadedIPAs()
             }

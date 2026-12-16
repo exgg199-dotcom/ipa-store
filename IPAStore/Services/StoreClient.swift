@@ -87,12 +87,13 @@ final class StoreClient {
         existingGuid: String? = nil
     ) async throws -> AppleAccountSession {
         let guid = existingGuid ?? generateGUID()
-        let fullPassword = password + (authCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-        let attempt = (authCode?.isEmpty == false) ? 2 : 4
+        let cleanCode = authCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fullPassword = password + cleanCode
+        let attempt = cleanCode.isEmpty ? "4" : "2"
 
         let payload: [String: Any] = [
             "appleId": email,
-            "attempt": String(attempt),
+            "attempt": attempt,
             "createSession": "true",
             "guid": guid,
             "password": fullPassword,
@@ -100,19 +101,17 @@ final class StoreClient {
             "why": "signIn"
         ]
 
-        var currentURL = URL(string: "https://auth.itunes.apple.com/auth/v1/native/fast")!
-        // Standard MZFinance authenticate endpoint with pod redirect support
-        currentURL = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate?guid=\(guid)")!
+        var currentURL = URL(string: "https://auth.itunes.apple.com/auth/v1/native/fast?guid=\(guid)")!
 
         var pod = "25"
         var responseData = Data()
         var httpResponse: HTTPURLResponse?
 
-        for _ in 0..<4 {
+        for _ in 0..<5 {
             var request = URLRequest(url: currentURL)
             request.httpMethod = "POST"
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            request.setValue("application/x-apple-plist", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = try PropertyListSerialization.data(
                 fromPropertyList: payload,
                 format: .xml,
@@ -140,53 +139,60 @@ final class StoreClient {
             break
         }
 
-        guard let plist = try? PropertyListSerialization.propertyList(
-            from: responseData,
-            format: nil
-        ) as? [String: Any] else {
-            throw StoreError.invalidResponse("Plist ayrıştırılamadı.")
+        let statusCode = httpResponse?.statusCode ?? 0
+        guard !responseData.isEmpty,
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: responseData,
+                  format: nil
+              ) as? [String: Any] else {
+            throw StoreError.invalidResponse("Plist ayrıştırılamadı (HTTP \(statusCode)).")
         }
 
-        if let failureType = plist["failureType"] as? String, !failureType.isEmpty {
-            let customerMessage = plist["customerMessage"] as? String ?? ""
-            if failureType == "-5000" || customerMessage.localizedCaseInsensitiveContains("MZFinance.BadLogin.Configurator_message") {
-                throw StoreError.twoFactorRequired
-            }
-            if customerMessage.localizedCaseInsensitiveContains("verification") ||
-                customerMessage.localizedCaseInsensitiveContains("code") ||
-                (plist["m-allowed"] as? Bool == false && authCode == nil) {
-                throw StoreError.twoFactorRequired
-            }
+        let customerMessage = plist["customerMessage"] as? String ?? ""
+        let metricsMessage = (plist["metrics"] as? [String: Any])?["message"] as? String ?? ""
+        let failureType = plist["failureType"] as? String ?? ""
+
+        if customerMessage == "MZFinance.BadLogin.Configurator_message" ||
+            failureType == "-5000" ||
+            customerMessage.localizedCaseInsensitiveContains("verification") ||
+            customerMessage.localizedCaseInsensitiveContains("code") {
+            throw StoreError.twoFactorRequired
+        }
+
+        if !failureType.isEmpty {
+            let msg = !customerMessage.isEmpty ? customerMessage : (!metricsMessage.isEmpty ? metricsMessage : "Giriş başarısız (Kod: \(failureType))")
+            throw StoreError.invalidCredentials(msg)
+        }
+
+        if let passwordToken = plist["passwordToken"] as? String,
+           let dsidValue = plist["dsPersonId"] {
+            let dsid = "\(dsidValue)"
+            let storeFront = httpResponse?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front") ?? "143480-1,29"
+            let accountInfo = plist["accountInfo"] as? [String: Any]
+            let address = accountInfo?["address"] as? [String: Any]
+            let firstName = address?["firstName"] as? String ?? ""
+            let lastName = address?["lastName"] as? String ?? ""
+            let accountName = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
+
+            return AppleAccountSession(
+                email: email,
+                dsid: dsid,
+                passwordToken: passwordToken,
+                storeFront: storeFront,
+                pod: pod,
+                accountName: accountName.isEmpty ? email : accountName,
+                guid: guid
+            )
+        }
+
+        if !metricsMessage.isEmpty {
+            throw StoreError.invalidCredentials(metricsMessage)
+        }
+        if !customerMessage.isEmpty {
             throw StoreError.invalidCredentials(customerMessage)
         }
 
-        if let customerMessage = plist["customerMessage"] as? String,
-           customerMessage == "MZFinance.BadLogin.Configurator_message" {
-            throw StoreError.twoFactorRequired
-        }
-
-        guard let passwordToken = plist["passwordToken"] as? String,
-              let dsidValue = plist["dsPersonId"] else {
-            throw StoreError.twoFactorRequired
-        }
-
-        let dsid = "\(dsidValue)"
-        let storeFront = httpResponse?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front") ?? "143480-1,29"
-        let accountInfo = plist["accountInfo"] as? [String: Any]
-        let address = accountInfo?["address"] as? [String: Any]
-        let firstName = address?["firstName"] as? String ?? ""
-        let lastName = address?["lastName"] as? String ?? ""
-        let accountName = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
-
-        return AppleAccountSession(
-            email: email,
-            dsid: dsid,
-            passwordToken: passwordToken,
-            storeFront: storeFront,
-            pod: pod,
-            accountName: accountName.isEmpty ? email : accountName,
-            guid: guid
-        )
+        throw StoreError.twoFactorRequired
     }
 
     // MARK: - Acquire Free App License

@@ -25,6 +25,7 @@ struct ContentView: View {
                 }
                 .tag(2)
         }
+        .environment(\.dynamicTypeSize, .small)
         .alert(
             "Bilgi",
             isPresented: Binding(

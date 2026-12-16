@@ -13,12 +13,16 @@ struct AccountView: View {
         NavigationStack {
             Form {
                 if let session = appState.session {
-                    Section("Bağlı Apple Hesabı") {
+                    Section {
                         LabeledContent("Ad", value: session.accountName)
                         LabeledContent("Apple ID", value: session.email)
                         LabeledContent("DSID", value: session.dsid)
                         LabeledContent("Storefront", value: session.storeFront)
+                    } header: {
+                        Text("Bağlı Apple Hesabı")
+                            .font(.caption)
                     }
+                    .font(.subheadline)
 
                     Section {
                         Button(role: .destructive) {
@@ -27,6 +31,7 @@ struct AccountView: View {
                             HStack {
                                 Spacer()
                                 Text("Çıkış Yap")
+                                    .font(.subheadline.weight(.semibold))
                                 Spacer()
                             }
                         }
@@ -34,20 +39,28 @@ struct AccountView: View {
                 } else {
                     Section {
                         TextField("Apple Kimliği (E-posta)", text: $email)
+                            .font(.subheadline)
                             .keyboardType(.emailAddress)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .textContentType(.username)
 
                         SecureField("Parola", text: $password)
+                            .font(.subheadline)
+                            .textContentType(.password)
 
                         if needsTwoFactor {
                             TextField("6 Haneli 2FA Kodu", text: $authCode)
+                                .font(.subheadline.monospacedDigit())
                                 .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
                         }
                     } header: {
                         Text("Apple Store Girişi")
+                            .font(.caption)
                     } footer: {
-                        Text("Giriş bilgileriniz yalnızca doğrudan Apple sunucularına bağlanmak için kullanılır ve cihazınızın Keychain alanında saklanır.")
+                        Text("Bilgileriniz yalnızca Apple sunucularına bağlanmak için kullanılır ve cihazınızın Keychain alanında saklanır.")
+                            .font(.caption2)
                     }
 
                     if let errorMessage = errorMessage {
@@ -66,9 +79,10 @@ struct AccountView: View {
                                 Spacer()
                                 if isLoading {
                                     ProgressView()
+                                        .controlSize(.small)
                                 } else {
                                     Text(needsTwoFactor ? "Doğrula ve Giriş Yap" : "Giriş Yap")
-                                        .fontWeight(.semibold)
+                                        .font(.subheadline.weight(.semibold))
                                 }
                                 Spacer()
                             }
@@ -77,13 +91,17 @@ struct AccountView: View {
                     }
                 }
 
-                Section("Hakkında") {
+                Section {
                     Text("IPA Store, kendi Apple Kimliğinizle App Store sunucularından resmi (FairPlay şifreli) .ipa paketlerini indirmenizi ve Dosyalar uygulamasında saklamanızı sağlar. DRM korumasını atlatmaz.")
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
+                } header: {
+                    Text("Hakkında")
+                        .font(.caption)
                 }
             }
             .navigationTitle("Hesap")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

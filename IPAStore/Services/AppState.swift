@@ -10,6 +10,7 @@ final class AppState: ObservableObject {
     @Published var alertMessage: String?
 
     private let ipasDirectory: URL
+    private var pendingGuid: String?
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -19,11 +20,17 @@ final class AppState: ObservableObject {
     }
 
     func signIn(email: String, password: String, authCode: String? = nil) async throws {
+        if pendingGuid == nil || authCode == nil {
+            let hex = Array("0123456789ABCDEF")
+            pendingGuid = String((0..<12).map { _ in hex.randomElement()! })
+        }
         let newSession = try await StoreClient.shared.authenticate(
             email: email.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
-            authCode: authCode
+            authCode: authCode,
+            existingGuid: pendingGuid
         )
+        pendingGuid = nil
         try KeychainStore.shared.save(session: newSession)
         self.session = newSession
     }
