@@ -1,0 +1,68 @@
+name: Build IPA Store
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Convert App Icon to 1024x1024 PNG
+        run: |
+          if [ -f IPAStore/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg ]; then
+            sips -s format png -z 1024 1024 IPAStore/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg --out IPAStore/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+            rm IPAStore/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg
+          fi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (arm64)
+        run: |
+          xcodebuild \
+            -project IPAStore.xcodeproj \
+            -scheme IPAStore \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/IPAStore.app Payload/
+          zip -r -9 IPAStore.ipa Payload
+          ls -lh IPAStore.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPAStore-unsigned-ipa
+          path: IPAStore.ipa
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: IPA Store v1.0.${{ github.run_number }}
+          body: |
+            **IPA Store** unsigned `.ipa` build (arm64, iOS 16.0+ / iPhone SE 2 uyumlu).
+
+            Kurulum için AltStore, SideStore, Sideloadly veya Xcode kullanarak cihazınıza yükleyebilirsiniz.
+          files: IPAStore.ipa
